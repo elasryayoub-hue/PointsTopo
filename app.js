@@ -55,6 +55,14 @@
   const resultBody = document.getElementById('result-body');
   const btnResultClose = document.getElementById('btn-result-close');
 
+  const btnAddPoint = document.getElementById('btn-add-point');
+  const modalAddPoint = document.getElementById('modal-add-point');
+  const addPointNom = document.getElementById('add-point-nom');
+  const addPointX = document.getElementById('add-point-x');
+  const addPointY = document.getElementById('add-point-y');
+  const btnCancelAddPoint = document.getElementById('btn-cancel-add-point');
+  const btnConfirmAddPoint = document.getElementById('btn-confirm-add-point');
+
   const toastEl = document.getElementById('toast');
 
   /* ---------- UTILS ---------- */
@@ -204,6 +212,52 @@
     headerSub.textContent = 'Saisie des bornes';
     headerCount.textContent = '';
     deactivateTool();
+  });
+
+  /* ---------- AJOUT D'UN POINT MANQUANT (depuis l'écran canvas) ---------- */
+  btnAddPoint.addEventListener('click', () => {
+    addPointNom.value = '';
+    addPointX.value = '';
+    addPointY.value = '';
+    modalAddPoint.classList.add('active');
+    setTimeout(() => addPointNom.focus(), 100);
+  });
+
+  btnCancelAddPoint.addEventListener('click', () => {
+    modalAddPoint.classList.remove('active');
+  });
+
+  function tryAddPoint() {
+    const nom = addPointNom.value.trim();
+    const xs = addPointX.value.trim();
+    const ys = addPointY.value.trim();
+
+    if (nom === '') { toast('Le nom de la borne est requis'); addPointNom.focus(); return; }
+    if (!isNumeric(xs)) { toast('X doit être un nombre valide'); addPointX.focus(); return; }
+    if (!isNumeric(ys)) { toast('Y doit être un nombre valide'); addPointY.focus(); return; }
+
+    points.push({ nom: nom, x: parseFloat(xs), y: parseFloat(ys) });
+    modalAddPoint.classList.remove('active');
+    headerCount.textContent = points.length + ' pts';
+    toast('Point "' + nom + '" ajouté ✓');
+    fitView();
+    drawAll();
+  }
+
+  btnConfirmAddPoint.addEventListener('click', tryAddPoint);
+
+  // Entrée dans n'importe quel champ -> valider (sauf si on veut juste passer au suivant)
+  [addPointNom, addPointX, addPointY].forEach((el, i, arr) => {
+    el.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        if (i < arr.length - 1) {
+          arr[i + 1].focus();
+        } else {
+          tryAddPoint();
+        }
+      }
+    });
   });
 
   /* ---------- CANVAS SETUP / RESIZE ---------- */
@@ -405,6 +459,11 @@
 
   /* ---------- CANVAS INTERACTION (tap = select, drag = pan, pinch = zoom) ---------- */
   let touchStartInfo = null;
+  const activePointers = new Map(); // pointerId -> {sx, sy}
+  let pinchStartDist = null;
+  let pinchStartScale = null;
+  let pinchStartMid = null;       // point milieu écran au début du pinch
+  let pinchStartWorldMid = null;  // point monde correspondant (reste fixe pendant le zoom)
 
   canvas.addEventListener('pointerdown', onPointerDown);
   canvas.addEventListener('pointermove', onPointerMove);
@@ -417,20 +476,58 @@
     return { sx: e.clientX - rect.left, sy: e.clientY - rect.top };
   }
 
+  function twoPointersArray() {
+    return Array.from(activePointers.values());
+  }
+
   function onPointerDown(e) {
     canvas.setPointerCapture(e.pointerId);
     const { sx, sy } = getRectXY(e);
-    touchStartInfo = { sx, sy, time: Date.now(), moved: false };
-    panStart = { sx, sy, offX: view.offsetX, offY: view.offsetY };
-    isPanning = true;
+    activePointers.set(e.pointerId, { sx, sy });
+
+    if (activePointers.size === 1) {
+      // début possible d'un tap ou d'un pan
+      touchStartInfo = { sx, sy, time: Date.now(), moved: false };
+      panStart = { sx, sy, offX: view.offsetX, offY: view.offsetY };
+      isPanning = true;
+    } else if (activePointers.size === 2) {
+      // bascule en mode pinch-zoom : on annule le pan/tap simple en cours
+      isPanning = false;
+      touchStartInfo = null;
+      const [p1, p2] = twoPointersArray();
+      pinchStartDist = Math.hypot(p2.sx - p1.sx, p2.sy - p1.sy);
+      pinchStartScale = view.scale;
+      pinchStartMid = { sx: (p1.sx + p2.sx) / 2, sy: (p1.sy + p2.sy) / 2 };
+      pinchStartWorldMid = screenToWorld(pinchStartMid.sx, pinchStartMid.sy);
+    }
   }
 
   function onPointerMove(e) {
-    if (!isPanning || !panStart) return;
+    if (!activePointers.has(e.pointerId)) return;
     const { sx, sy } = getRectXY(e);
+    activePointers.set(e.pointerId, { sx, sy });
+
+    if (activePointers.size >= 2) {
+      // PINCH ZOOM
+      const [p1, p2] = twoPointersArray();
+      const dist = Math.hypot(p2.sx - p1.sx, p2.sy - p1.sy);
+      if (pinchStartDist && pinchStartDist > 0) {
+        view.scale = pinchStartScale * (dist / pinchStartDist);
+        const mid = { sx: (p1.sx + p2.sx) / 2, sy: (p1.sy + p2.sy) / 2 };
+        // recentre pour que le point monde sous le milieu des doigts reste fixe
+        const after = worldToScreen(pinchStartWorldMid.x, pinchStartWorldMid.y);
+        view.offsetX += mid.sx - after.sx;
+        view.offsetY += mid.sy - after.sy;
+        drawAll();
+      }
+      return;
+    }
+
+    // PAN (un seul doigt / souris)
+    if (!isPanning || !panStart) return;
     const dx = sx - panStart.sx, dy = sy - panStart.sy;
     if (Math.hypot(dx, dy) > 6) {
-      touchStartInfo.moved = true;
+      if (touchStartInfo) touchStartInfo.moved = true;
       view.offsetX = panStart.offX + dx;
       view.offsetY = panStart.offY + dy;
       drawAll();
@@ -438,7 +535,21 @@
   }
 
   function onPointerUp(e) {
+    activePointers.delete(e.pointerId);
+
+    if (activePointers.size >= 1) {
+      // il reste un doigt posé : on repart sur un pan/tap propre depuis sa position actuelle
+      const remaining = twoPointersArray()[0];
+      touchStartInfo = { sx: remaining.sx, sy: remaining.sy, time: Date.now(), moved: true };
+      panStart = { sx: remaining.sx, sy: remaining.sy, offX: view.offsetX, offY: view.offsetY };
+      isPanning = true;
+      pinchStartDist = null;
+      return;
+    }
+
+    // plus aucun doigt
     isPanning = false;
+    pinchStartDist = null;
     if (touchStartInfo && !touchStartInfo.moved) {
       handleTap(touchStartInfo.sx, touchStartInfo.sy);
     }
