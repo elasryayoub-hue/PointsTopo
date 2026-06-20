@@ -1,0 +1,272 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<link rel="manifest" href="manifest.json">
+<title>PointsTopo</title>
+<style>
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body {
+    margin: 0; padding: 0; height: 100%;
+    font-family: 'Segoe UI', Roboto, Arial, sans-serif;
+    background: #0f1419; color: #e8eef2;
+    overflow: hidden;
+    user-select: none;
+  }
+  #app { display: flex; flex-direction: column; height: 100%; }
+
+  /* ===== HEADER ===== */
+  header {
+    background: linear-gradient(135deg, #1a4d2e, #0d2818);
+    padding: 12px 16px;
+    display: flex; align-items: center; justify-content: space-between;
+    border-bottom: 2px solid #d4af37;
+    flex-shrink: 0;
+  }
+  header h1 {
+    font-size: 17px; margin: 0; color: #d4af37; font-weight: 600;
+  }
+  header .sub { font-size: 11px; color: #9bb8a8; margin-top: 2px; }
+
+  /* ===== SCREENS ===== */
+  .screen { display: none; flex-direction: column; flex: 1; min-height: 0; overflow: hidden; }
+  .screen.active { display: flex; }
+
+  /* ===== SCREEN 1: INPUT ===== */
+  #screen-input { padding: 14px; gap: 12px; overflow-y: auto; }
+
+  .card {
+    background: #161d24; border-radius: 12px; padding: 14px;
+    border: 1px solid #2a3540;
+  }
+  .card h3 {
+    margin: 0 0 8px 0; font-size: 13px; color: #d4af37;
+    text-transform: uppercase; letter-spacing: 0.5px;
+  }
+  .hint { font-size: 12px; color: #8a99a3; margin-bottom: 10px; line-height: 1.5; }
+  .hint code {
+    background: #0f1419; padding: 1px 5px; border-radius: 4px; color: #6fcf97;
+  }
+
+  textarea#raw-input {
+    width: 100%; min-height: 160px; resize: vertical;
+    background: #0f1419; color: #e8eef2; border: 1px solid #2a3540;
+    border-radius: 8px; padding: 10px; font-family: 'Consolas', monospace;
+    font-size: 14px; line-height: 1.6;
+  }
+  textarea#raw-input:focus { outline: none; border-color: #d4af37; }
+
+  .file-row { display: flex; gap: 10px; margin-top: 10px; }
+  .file-btn {
+    flex: 1; background: #1f2a33; border: 1px dashed #3a4a56;
+    color: #9bb8a8; padding: 10px; border-radius: 8px; text-align: center;
+    font-size: 13px; cursor: pointer;
+  }
+  input[type="file"] { display: none; }
+
+  .btn {
+    border: none; border-radius: 10px; padding: 13px 18px;
+    font-size: 15px; font-weight: 600; cursor: pointer;
+    display: flex; align-items: center; justify-content: center; gap: 8px;
+  }
+  .btn-primary { background: #d4af37; color: #0d2818; }
+  .btn-primary:active { background: #c19f2e; }
+  .btn-secondary { background: #2a3540; color: #e8eef2; }
+  .btn-secondary:active { background: #344150; }
+  .btn-block { width: 100%; }
+  .btn:disabled { opacity: 0.4; pointer-events: none; }
+
+  #points-count {
+    font-size: 13px; color: #6fcf97; text-align: center; min-height: 18px;
+  }
+
+  /* ===== SCREEN 2: CANVAS ===== */
+  #screen-canvas { flex: 1; min-height: 0; position: relative; }
+  #canvas-wrap {
+    flex: 1; position: relative; overflow: hidden; background: #0a0e12;
+    background-image:
+      linear-gradient(rgba(212,175,55,0.06) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(212,175,55,0.06) 1px, transparent 1px);
+    background-size: 30px 30px;
+  }
+  #pointsCanvas { position: absolute; top: 0; left: 0; touch-action: none; }
+
+  .toolbar {
+    display: flex; gap: 6px; padding: 8px 10px;
+    background: #161d24; border-top: 1px solid #2a3540;
+    flex-shrink: 0; overflow-x: auto;
+  }
+  .tool-btn {
+    flex: 1; min-width: 90px; background: #1f2a33; color: #e8eef2;
+    border: 1px solid #2a3540; border-radius: 8px; padding: 10px 6px;
+    font-size: 12px; font-weight: 600; cursor: pointer;
+    display: flex; flex-direction: column; align-items: center; gap: 4px;
+  }
+  .tool-btn .ic { font-size: 16px; }
+  .tool-btn.active { background: #d4af37; color: #0d2818; border-color: #d4af37; }
+  .tool-btn:disabled { opacity: 0.35; }
+
+  .top-actions {
+    position: absolute; top: 10px; right: 10px; z-index: 5;
+    display: flex; gap: 8px;
+  }
+  .icon-btn {
+    width: 38px; height: 38px; border-radius: 19px;
+    background: rgba(22,29,36,0.92); border: 1px solid #2a3540;
+    color: #e8eef2; font-size: 16px; cursor: pointer;
+    display: flex; align-items: center; justify-content: center;
+  }
+
+  .status-bar {
+    position: absolute; top: 10px; left: 10px; right: 56px; z-index: 5;
+    background: rgba(22,29,36,0.92); border: 1px solid #2a3540;
+    border-radius: 10px; padding: 8px 12px; font-size: 12.5px;
+    color: #d4af37; min-height: 16px; line-height: 1.4;
+  }
+
+  /* ===== MODAL ===== */
+  .modal-overlay {
+    position: fixed; inset: 0; background: rgba(0,0,0,0.65);
+    display: none; align-items: center; justify-content: center;
+    z-index: 50; padding: 20px;
+  }
+  .modal-overlay.active { display: flex; }
+  .modal-box {
+    background: #161d24; border: 1px solid #d4af37; border-radius: 14px;
+    padding: 18px; width: 100%; max-width: 360px;
+    max-height: 80vh; overflow-y: auto;
+  }
+  .modal-box h3 { margin: 0 0 10px 0; color: #d4af37; font-size: 15px; }
+  .modal-box p { font-size: 13px; color: #cdd9df; line-height: 1.5; margin: 6px 0; }
+  .modal-box .err-line {
+    background: #2a1818; border: 1px solid #6b2c2c; border-radius: 8px;
+    padding: 8px 10px; font-family: monospace; font-size: 13px;
+    color: #ff9b9b; margin: 8px 0; word-break: break-all;
+  }
+  .modal-box input[type="text"] {
+    width: 100%; padding: 10px; border-radius: 8px; border: 1px solid #2a3540;
+    background: #0f1419; color: #e8eef2; font-family: monospace; font-size: 14px;
+    margin: 8px 0;
+  }
+  .modal-actions { display: flex; gap: 8px; margin-top: 12px; }
+  .modal-actions .btn { flex: 1; padding: 11px; font-size: 13px; }
+
+  .result-row {
+    display: flex; justify-content: space-between; padding: 8px 0;
+    border-bottom: 1px solid #2a3540; font-size: 14px;
+  }
+  .result-row:last-child { border-bottom: none; }
+  .result-row .lbl { color: #8a99a3; }
+  .result-row .val { color: #6fcf97; font-weight: 700; font-family: monospace; }
+
+  #toast {
+    position: fixed; bottom: 90px; left: 50%; transform: translateX(-50%);
+    background: #1f2a33; border: 1px solid #d4af37; color: #e8eef2;
+    padding: 10px 18px; border-radius: 20px; font-size: 13px;
+    z-index: 60; display: none; max-width: 85%; text-align: center;
+  }
+</style>
+</head>
+<body>
+<div id="app">
+
+  <header>
+    <div>
+      <h1>📍 PointsTopo</h1>
+      <div class="sub" id="header-sub">Saisie des bornes</div>
+    </div>
+    <div class="sub" id="header-count"></div>
+  </header>
+
+  <!-- ============ SCREEN 1: SAISIE ============ -->
+  <div id="screen-input" class="screen active">
+
+    <div class="card">
+      <h3>Saisie manuelle</h3>
+      <div class="hint">
+        Une ligne par point : <code>Nom_Borne X Y</code><br>
+        Exemple : <code>B1 450200.35 230150.80</code>
+      </div>
+      <textarea id="raw-input" placeholder="B1 450200.35 230150.80
+B2 450215.10 230160.40
+B3 450230.00 230140.20"></textarea>
+    </div>
+
+    <div class="card">
+      <h3>Ou importer un fichier</h3>
+      <div class="hint">Fichiers <code>.txt</code> ou <code>.dat</code></div>
+      <div class="file-row">
+        <label class="file-btn" id="file-label">
+          📂 Choisir un fichier
+          <input type="file" id="file-input" accept=".txt,.dat">
+        </label>
+      </div>
+    </div>
+
+    <div id="points-count"></div>
+
+    <button class="btn btn-primary btn-block" id="btn-next">
+      Suivant — Traiter les points →
+    </button>
+  </div>
+
+  <!-- ============ SCREEN 2: CANVAS ============ -->
+  <div id="screen-canvas" class="screen">
+    <div id="canvas-wrap">
+      <canvas id="pointsCanvas"></canvas>
+      <div class="status-bar" id="status-bar">Sélectionnez un outil</div>
+      <div class="top-actions">
+        <button class="icon-btn" id="btn-back">←</button>
+        <button class="icon-btn" id="btn-reset-view">⤢</button>
+      </div>
+    </div>
+    <div class="toolbar">
+      <button class="tool-btn" id="tool-polyline" data-tool="polyline">
+        <span class="ic">▱</span>Polyligne
+      </button>
+      <button class="tool-btn" id="tool-distance" data-tool="distance">
+        <span class="ic">📏</span>Distance
+      </button>
+      <button class="tool-btn" id="tool-angle" data-tool="angle">
+        <span class="ic">∠</span>Angle
+      </button>
+      <button class="tool-btn" id="tool-clear">
+        <span class="ic">✕</span>Effacer
+      </button>
+    </div>
+  </div>
+
+</div>
+
+<!-- ============ MODAL: erreur de ligne ============ -->
+<div class="modal-overlay" id="modal-error">
+  <div class="modal-box">
+    <h3>⚠️ Ligne incorrecte</h3>
+    <p>Format attendu : <code>Nom X Y</code> (3 valeurs séparées par espace(s), X et Y numériques)</p>
+    <div class="err-line" id="err-line-text"></div>
+    <p>Corrigez la ligne ci-dessous ou ignorez-la :</p>
+    <input type="text" id="err-line-fix" spellcheck="false">
+    <div class="modal-actions">
+      <button class="btn btn-secondary" id="btn-ignore-line">Ignorer</button>
+      <button class="btn btn-primary" id="btn-fix-line">Valider la correction</button>
+    </div>
+  </div>
+</div>
+
+<!-- ============ MODAL: résultats ============ -->
+<div class="modal-overlay" id="modal-result">
+  <div class="modal-box">
+    <h3 id="result-title">Résultat</h3>
+    <div id="result-body"></div>
+    <div class="modal-actions">
+      <button class="btn btn-primary btn-block" id="btn-result-close">Fermer</button>
+    </div>
+  </div>
+</div>
+
+<div id="toast"></div>
+
+<script src="app.js"></script>
+</body>
+</html>
